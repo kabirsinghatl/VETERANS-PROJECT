@@ -1,0 +1,1 @@
+{"framework":null,"crons":[{"path":"/api/events","schedule":"0 11 * * *"}]}
