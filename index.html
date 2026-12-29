@@ -550,7 +550,7 @@ const inbox = el('admin-inbox');
 const adminStatus = el('admin-status');
 const feedbackForm = el('feedback');
 
-const demoMode = location.protocol === 'file:' || location.origin === 'https://veteransfbla.vercel.app';
+const demoMode = document.documentElement.dataset.feedbackBackend !== 'server';
 const demoKey = 'for-the-veterans-feedback-demo';
 let demoAdmin = false;
 function demoError(message, status) {
@@ -617,7 +617,13 @@ async function requestApi(path, payload) {
   const response = await fetch(path, payload === undefined ? {} : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
   });
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+    if (!result || typeof result !== 'object') throw new Error();
+  } catch {
+    throw Object.assign(new Error('The feedback service returned an unexpected response. Reload the page and try again.'), {status: response.status});
+  }
   if (!response.ok) throw Object.assign(new Error(result.error || 'The request failed.'), {status: response.status});
   return result;
 }
