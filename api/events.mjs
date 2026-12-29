@@ -40,12 +40,22 @@ export function normalizeEvents(rows, now = Date.now()) {
 }
 
 async function refresh(now) {
-  const url = new URL(source);
-  url.search = new URLSearchParams({search:'veteran',per_page:'30'});
-  const response = await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(8000),redirect:'error'});
-  if (!response.ok) throw new Error('Organizer feed unavailable');
-  const payload = await response.json();
-  if (!Array.isArray(payload.events)) throw new Error('Unexpected organizer feed');
+  const query = new URLSearchParams({per_page:'15',search:'veteran'});
+  const alternate = new URL('/', source);
+  alternate.search = new URLSearchParams({rest_route:'/tribe/events/v1/events', ...Object.fromEntries(query)});
+  const primary = new URL(source);
+  primary.search = query;
+  const payload = await Promise.any([primary, alternate].map(async url => {
+    const response = await fetch(url, {
+      headers:{Accept:'application/json','User-Agent':'ForTheVeterans-Calendar/1.0'},
+      signal:AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error('Organizer feed HTTP '+response.status);
+    if (new URL(response.url).origin !== source.origin) throw new Error('Unexpected organizer host');
+    const result = await response.json();
+    if (!Array.isArray(result.events)) throw new Error('Unexpected organizer feed');
+    return result;
+  }));
   return {checkedAt:new Date(now).toISOString(), events:normalizeEvents(payload.events,now)};
 }
 
@@ -65,7 +75,11 @@ export default async function handler(request, response) {
       const latest = await refresh(now);
       try { await cache.set(cacheKey,latest,{ttl:7*day}); } catch { /* Return the fresh feed even if caching fails. */ }
       saved = latest;
-    } catch {
+    } catch (error) {
+      const failures = (error.errors ?? [error]).map(failure=>({
+        message:failure.message, cause:failure.cause?.code ?? failure.cause?.message
+      }));
+      console.error('Cobb Collaborative calendar refresh failed', failures);
       if (!saved) return response.status(503).json({error:'Organizer feed temporarily unavailable'});
     }
   }
