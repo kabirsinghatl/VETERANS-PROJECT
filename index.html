@@ -550,7 +550,7 @@ const inbox = el('admin-inbox');
 const adminStatus = el('admin-status');
 const feedbackForm = el('feedback');
 
-const localDemo = location.protocol === 'file:';
+const demoMode = location.protocol === 'file:' || location.origin === 'https://veteransfbla.vercel.app';
 const demoKey = 'for-the-veterans-feedback-demo';
 let demoAdmin = false;
 function demoError(message, status) {
@@ -560,7 +560,7 @@ function readDemoFeedback() {
   try {
     return JSON.parse(localStorage.getItem(demoKey) || '[]');
   } catch {
-    throw demoError('This browser could not open the demo inbox. Try opening index.html in your regular browser.', 503);
+    throw demoError('This browser could not open the demo inbox. Check whether browser storage is available.', 503);
   }
 }
 function saveDemoFeedback(items) {
@@ -606,14 +606,14 @@ function demoRequest(path, payload) {
   saveDemoFeedback(items);
   return {ok: true};
 }
-if (localDemo) {
+if (demoMode) {
   const notice = document.createElement('p');
-  notice.textContent = 'Local demo. Use sample information. Feedback and replies are stored in this browser, and emails are simulated.';
+  notice.textContent = 'Demo only. Use sample information. Feedback and replies are saved in this browser. Simulated replies do not send email.';
   feedbackForm.prepend(notice);
 }
 
 async function requestApi(path, payload) {
-  if (localDemo) return demoRequest(path, payload);
+  if (demoMode) return demoRequest(path, payload);
   const response = await fetch(path, payload === undefined ? {} : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
   });
@@ -646,7 +646,7 @@ function renderFeedback(item, mailReady) {
   if (item.resource) addText(card, 'p', 'Organization or page: ' + item.resource);
   addText(card, 'p', item.message).className = 'admin-message';
   if (item.state !== 'draft') {
-    addText(card, 'p', item.state === 'sent' ? (localDemo ? 'Demo reply recorded at ' : 'Accepted by the email service at ') + item.sent_at + ' UTC.' :
+    addText(card, 'p', item.state === 'sent' ? (demoMode ? 'Demo reply recorded at ' : 'Accepted by the email service at ') + item.sent_at + ' UTC.' :
       'Send status could not be confirmed. Check the sender account before sending again.');
     if(item.subject) addText(card, 'p', item.subject);
     if(item.reply) addText(card, 'p', item.reply).className = 'admin-message';
@@ -662,7 +662,7 @@ function renderFeedback(item, mailReady) {
   const save = addText(actions, 'button', 'Save draft');
   save.className = 'btn alt';
   save.type = 'submit';
-  const send = addText(actions, 'button', localDemo ? 'Simulate send' : 'Send email');
+  const send = addText(actions, 'button', demoMode ? 'Simulate send' : 'Send email');
   send.className = 'btn';
   send.type = 'submit';
   send.disabled = !mailReady;
@@ -684,7 +684,7 @@ function renderFeedback(item, mailReady) {
       });
       if (sending) {
         await loadInbox();
-        adminStatus.textContent = localDemo ? 'Demo reply recorded. No email was sent.' : 'Reply accepted by the email service.';
+        adminStatus.textContent = demoMode ? 'Demo reply recorded. No email was sent.' : 'Reply accepted by the email service.';
       } else status.textContent = 'Draft saved.';
     } catch (error) {
       if (error.status === 401 || error.status === 409 ||
@@ -707,7 +707,7 @@ async function loadInbox() {
     if (adminPage.hidden) return;
     loginForm.hidden = true;
     inbox.hidden = false;
-    adminStatus.textContent = localDemo ? 'Demo inbox. Use sample addresses and messages.' : mailReady ? '' : 'Connect an SMTP sender to enable sending. Drafts can still be saved.';
+    adminStatus.textContent = demoMode ? 'Demo inbox. Use sample addresses and messages.' : mailReady ? '' : 'Connect an SMTP sender to enable sending. Drafts can still be saved.';
     const list = el('admin-items');
     list.replaceChildren(...items.map(item => renderFeedback(item, mailReady)));
     if (!items.length) addText(list, 'p', 'No feedback has been submitted yet.');
@@ -715,7 +715,7 @@ async function loadInbox() {
     inbox.hidden = true;
     el('admin-items').replaceChildren();
     loginForm.hidden = error.status !== 401;
-    adminStatus.textContent = error.status === 401 ? (localDemo ? 'Demo password: test. Use sample information only.' : '') : error.message;
+    adminStatus.textContent = error.status === 401 ? (demoMode ? 'Demo password: test. Use sample information only.' : '') : error.message;
   }
 }
 
@@ -762,7 +762,7 @@ feedbackForm.addEventListener('submit', async event => {
   try {
     await requestApi('/api/feedback', Object.fromEntries(new FormData(feedbackForm)));
     feedbackForm.reset();
-    status.textContent = localDemo ? 'Feedback saved to the demo inbox.' : 'Your feedback was sent to the site team.';
+    status.textContent = demoMode ? 'Feedback saved to the demo inbox.' : 'Your feedback was sent to the site team.';
   } catch(error) {
     status.textContent = error.message;
   } finally {
