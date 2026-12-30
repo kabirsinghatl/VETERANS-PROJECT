@@ -70,7 +70,7 @@ header .head{row-gap:6px;padding-bottom:8px}header #main-nav{justify-content:fle
 <div class="sherry-head"><div><h2 id="sherry-title">Sherry</h2><span>Cobb County veteran resource guide</span></div><button id="sherry-close" aria-label="Close Sherry" type="button">×</button></div>
 <div id="sherry-log" role="log" aria-live="polite" aria-label="Chat messages" tabindex="0"></div>
 <div class="sherry-bottom">
-<div id="sherry-prompts" aria-label="Suggested questions"><button type="button">Help with a VA claim</button><button type="button">Find local events</button><button type="button">Find a ride to the VA</button></div>
+<div id="sherry-prompts" aria-label="Suggested questions"><button type="button">Help with a VA claim</button><button type="button">Find local events</button><button type="button">Find a ride to the VA</button><button type="button">Make the text larger</button></div>
 <div id="sherry-status" role="status"></div>
 <form id="sherry-form"><label class="sr-only" for="sherry-input">Message Sherry</label><input id="sherry-input" maxlength="400" required placeholder="Ask about veteran resources…" autocomplete="off"><button id="sherry-send" class="btn" type="submit">Send</button></form>
 <p class="meta">Keep personal, medical, and claim details out of chat. <a href="#emergency" id="sherry-emergency">Emergency Help</a></p>
@@ -564,7 +564,47 @@ route();
 const sherry = el('sherry');
 const chatInput = el('sherry-input');
 const chatLog = el('sherry-log');
+// Website accessibility is a local, deterministic intent: do not depend on model availability.
+function getAccessibilityReply(message, previousTopics = []) {
+  const q = message.toLowerCase().replace(/[’‘]/g,"'");
+  const website = /\b(website|web ?site|web ?page|this (site|page|screen)|on[- ]screen|display|browser|text|fonts?|words|letters|print|menu|buttons?)\b/i.test(q);
+  const physical = /\b(wheelchair|wheel chair|ramp|parking|paratransit|venue|building|entrance|physical access|event accessibility|accessible (event|venue|clinic|transportation|parking|building)|ada (parking|entrance)|service animal)\b/i.test(q);
+  const textSize = /\b(fonts?|text size|letter size|print size|small print|large print|zoom(?:ed|ing)?|magnif\w*|enlarge|tiny text|tiny words)\b/i.test(q) ||
+    /\b(text|words|letters|print|writing|font|screen)\b.{0,75}\b(small|tiny|big|bigger|larger|large|smaller|hard to read|blurr\w*|readable|legible)\b/i.test(q) ||
+    /\b(small|tiny|big|bigger|larger|large|smaller|hard to read|blurr\w*)\b.{0,45}\b(text|words|letters|print|font)\b/i.test(q);
+  const readProblem = /\b(can barely|can hardly|barely able to|hardly able to)\b.{0,45}\b(read|see|view)\b/i.test(q) || /\b(can't|cannot|can not|couldn't|unable to|struggl\w* to|hard to|difficult to|difficulty|trouble|problem(?:s)?|having a hard time)\b.{0,75}\b(read\w*|see\w*|make out|view\w*)\b/i.test(q) ||
+    /\b(read\w*|see\w*|seeing)\b.{0,65}\b(properly|clearly|difficult|hard|trouble|problem|small|blurry)\b/i.test(q) ||
+    /\b(low vision|visual impair\w*|poor eyesight|bad eyesight|vision impairment)\b/i.test(q);
+  const color = /\b(contrast|monochrome|grayscale|greyscale|colou?r[- ]?blind\w*|colou?r mode|dark mode|light mode|bright(?:ness)?|glare|colou?r scheme|colou?rs? (are|look|seem)|hard to distinguish)\b/i.test(q);
+  const reset = /\b(restore|reset|default|normal|original|undo|back to)\b.{0,45}\b(settings|size|fonts?|text|display|colou?rs?|contrast|mode|appearance|normal|default)\b/i.test(q) ||
+    /\b(restore defaults|reset everything|back to normal|make it normal again|change it back|reset it)\b/i.test(q);
+  const assistive = /\b(screen readers?|keyboard navigation|keyboard only|navigate with (a |the )?keyboard|using (a |the )?keyboard|use (a |the )?keyboard|tab key|skip to content|assistive technolog\w*|accessibility features|accessible website|website accessibility)\b/i.test(q);
+  const explicit = /\b(accessibility|display settings|accessibility settings|accessibility tab|make (the|this) (site|website|page) more accessible)\b/i.test(q);
+  const followUp = previousTopics.includes('accessibility') && /\b(make it (bigger|larger|smaller|easier to read)|change it|how do i (do that|change it)|where (is it|do i go)|what about (colou?r|contrast)|back to normal|reset|restore|default|125%|112%|100%)\b/i.test(q);
+  if (physical && !website && !textSize && !color && !assistive && !followUp) return null;
+  // Do not confuse reading a claim, letter or other off-site document with site display controls.
+  if (!website && !explicit && !followUp && /\b(read|see|reading)\b.{0,45}\b(claim (letter|decision)|benefits letter|medical record|paper document|dd.?214)\b/i.test(q)) return null;
+  if (!website && /\b(sudden(?:ly)?|lost (my |his |her )?vision|vision loss|eye injury|can't see out of|cannot see out of)\b/i.test(q)) return null;
+  if (!(textSize || readProblem || color || reset || assistive || explicit || followUp)) return null;
+  const links = [['Open Accessibility settings','#display-access']];
+  let guidance;
+  if (reset || (followUp && /\b(reset|restore|default|change it back|back to normal)\b/i.test(q))) {
+    guidance = 'Open Accessibility and select Restore defaults. This returns the text size to Standard (100%) and the color mode to Standard.';
+  } else if (assistive && !textSize && !color && !readProblem) {
+    guidance = 'Open Accessibility to adjust text size and color mode. You can also use the keyboard Tab key to move through links and controls, and the Skip to content link to reach the main content. If you still have an accessibility issue, use Contact to let the site team know.';
+    links.push(['Report an accessibility issue','#contact']);
+  } else if (color && !textSize) {
+    guidance = 'Open Accessibility and change Color mode to High contrast or Monochrome. High contrast emphasizes text and controls; Monochrome uses grayscale with labels and borders. Standard is the default. Use Restore defaults to reset both display settings.';
+    if (/\bdark mode\b/i.test(q)) guidance += ' A separate dark mode is not currently offered.';
+  } else if (textSize || readProblem || (followUp && /\b(bigger|larger|smaller|read|125%|112%|100%)\b/i.test(q))) {
+    guidance = 'Open Accessibility and use the Text size dropdown. Choose Large (112%) or Extra large (125%) to make the words easier to read, or Standard (100%) to reduce them again. The change applies across the website. You can also select High contrast under Color mode or choose Restore defaults at any time.';
+  } else {
+    guidance = 'Open Accessibility to personalize the website. Text size offers Standard (100%), Large (112%), and Extra large (125%). Color mode offers Standard, High contrast, and Monochrome. Select Restore defaults to return to the original settings.';
+  }
+  return [guidance, links];
+}
 const sherryActions = [
+ ['accessibility', /\b(accessibility|display settings|text size|font size|high contrast|monochrome)\b/i, 'Open Accessibility to change Text size or Color mode, or Restore defaults to return to standard settings.', [['Open Accessibility settings','#display-access']]],
  ['check-in', /\b(check[- ]in|screening|sleep issues|transition fatigue)\b/i, 'The well-being check-in can point you to local care for stress, sleep, worry, or adjusting after service.', [['Take the private check-in','#check-in']]],
  ['claims', /\b(claims?|disability|appeal|compensation|pension|dd.?214|rating)\b/i, 'For a claim or appeal, start with an accredited Georgia veterans service officer. A representative can walk you through which documents to gather.', [['Georgia benefits assistance','https://veterans.georgia.gov/services/benefits-assistance'],['Marietta field office','#resources?item=gdvs']]],
  ['health', /\b(health|healthcare|clinic|doctor|medical|enroll|appointment)\b/i, 'For routine care, check the Cobb County VA Clinic. If you are new to VA health care, start with the VA enrollment guide.', [['Cobb County VA Clinic','#resources?item=cobb-va'],['How to apply for VA health care','https://www.va.gov/health-care/how-to-apply/']]],
@@ -576,7 +616,7 @@ const sherryActions = [
  ['education', /\b(school|college|education|tuition|gi bill|degree|student)\b/i, 'The Chattahoochee Tech VECTR Center helps veteran students and eligible family members navigate education and referrals. VA explains federal education benefits.', [['Local VECTR Center','#resources?item=vectr'],['VA education benefits','https://www.va.gov/education/']]],
  ['events', /\b(events?|calendar|meetup|gathering|meet (other|fellow)|connection|volunteer)\b/i, 'Cobb County Senior Services lists recurring Veteran Connections gatherings. Check the schedule and confirm the next meeting with the organizer.', [['Events on this site','#events'],['Cobb County Veteran Outreach',countyEvents]]],
  ['contact', /\b(contact|feedback|suggest|correction|incorrect|report|wrong hours|update a listing)\b/i, 'Use Contact to prepare a question, suggest a resource, or report a correction. The form saves a draft to your device.', [['Contact','#contact'],['Suggest a resource','#contact?type=Resource%20suggestion'],['Report a correction','#contact?type=Correction']]],
- ['about', /\b(about|mission|privacy|accessibility|who runs|how (is|are).*(verified|checked)|sources)\b/i, 'About explains how the directory checks listings. The accessibility and privacy links go directly to those sections.', [['About','#about'],['Accessibility','#display-access'],['Privacy','#contact?section=privacy']]],
+ ['about', /\b(about|mission|privacy|who runs|how (is|are).*(verified|checked)|sources)\b/i, 'About explains how the directory checks listings. The accessibility and privacy links go directly to those sections.', [['About','#about'],['Accessibility','#display-access'],['Privacy','#contact?section=privacy']]],
  ['home', /\b(home|homepage|start over|main page)\b/i, 'The home page has quick links to the most-used services and local events.', [['Home','#home']]],
  ['benefits', /\b(benefit\w*|survivor|spouse|caregiver|families|family)\b/i, 'Start with the benefits guide, then ask an accredited Georgia representative about benefits for your situation. VA also has dedicated information for spouses, dependents, survivors, and caregivers.', [['Benefits & support','#benefits'],['Georgia benefits assistance','https://veterans.georgia.gov/services/benefits-assistance'],['VA family and caregiver benefits','https://www.va.gov/family-and-caregiver-benefits/']]],
  ['directory', /\b(resources?|directory|map|zip|find help|near me)\b/i, 'The directory lets you search by service and narrow results by city or ZIP code. Open a listing for contact information and directions.', [['Find resources','#resources']]]
@@ -654,6 +694,12 @@ async function answerSherry(message) {
     chatMessage('Sherry','If you or someone else is in immediate danger or needs emergency medical help, call 911 now. For veteran crisis support and other urgent contacts, open Emergency Help.', [['Call 911','tel:911'],['Emergency Help','#emergency']]);
     return;
   }
+  const accessibilityReply = getAccessibilityReply(message, previous);
+  if (accessibilityReply) {
+    previous = ['accessibility'];
+    chatMessage('Sherry', ...accessibilityReply);
+    return;
+  }
   const isEventOrSiteQuestion = sherryActions.some(([id,pattern])=>['events','contact','about','home'].includes(id) && pattern.test(message));
   const locationResult = isEventOrSiteQuestion ? null : getDirectoryMatches(message);
   if (locationResult) { chatMessage('Sherry',...locationResult); return; }
@@ -705,7 +751,7 @@ el('sherry-prompts').addEventListener('click',event=>{
   const button=event.target.closest('button');
   if (button) {void askSherry(button.textContent);chatInput.focus();}
 });
-chatMessage('Sherry','Hi, I’m Sherry. I can help you find veteran benefits, local care, rides, events, and other resources in Cobb County. What can I help you find?');
+chatMessage('Sherry','Hi, I’m Sherry. I can help you find veteran benefits, local care, rides, events, and other resources in Cobb County. I can also help you adjust text size and color contrast. What can I help you find?');
 
 document.querySelectorAll('.about-photo').forEach(figure=>{
  const original=el(figure.dataset.photoFrom).querySelector('figure');
